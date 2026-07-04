@@ -1,0 +1,185 @@
+// Face Recognition Receptionist database schema
+//
+// IMPORTANT:
+// - This file defines the intended PostgreSQL schema only.
+// - No migration has been generated or applied.
+// - PostgreSQL must have the pgvector extension enabled before a migration that
+//   creates FaceEmbedding is applied: CREATE EXTENSION IF NOT EXISTS vector;
+// - The vector dimension is currently 512, suitable for the planned class of
+//   face embedding models. Change it before the first migration if the selected
+//   model produces a different dimension.
+// - Prisma treats pgvector as an Unsupported field. Similarity queries should
+//   use parameterized raw SQL until native vector support is available.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum VisitorStatus {
+  ACTIVE
+  DISABLED
+  DELETED
+}
+
+enum ReceptionSessionStatus {
+  STARTED
+  DETECTING_FACE
+  CHECKING_LIVENESS
+  MATCHING
+  RECOGNIZED
+  REQUESTING_CONSENT
+  INTERVIEWING
+  ENROLLING
+  ASSISTING
+  GUEST
+  COMPLETED
+  CANCELLED
+  FAILED
+}
+
+enum ConsentType {
+  BIOMETRIC_ENROLLMENT
+  BIOMETRIC_RECOGNITION
+  VISIT_HISTORY
+  PRIVACY_NOTICE
+}
+
+enum RecognitionOutcome {
+  RECOGNIZED
+  UNKNOWN
+  AMBIGUOUS
+  SKIPPED
+  FAILED
+}
+
+enum VisitStatus {
+  ARRIVED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+model Visitor {
+  id            String        @id @default(uuid()) @db.Uuid
+  fullName      String        @map("full_name") @db.VarChar(200)
+  preferredName String        @map("preferred_name") @db.VarChar(100)
+  organization  String?       @db.VarChar(200)
+  status        VisitorStatus @default(ACTIVE)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt     DateTime?     @map("deleted_at") @db.Timestamptz(3)
+
+  faceEmbeddings    FaceEmbedding[]
+  onboardingAnswers OnboardingAnswer[]
+  visits            Visit[]
+  consentEvents     ConsentEvent[]
+  receptionSessions ReceptionSession[]
+
+  @@index([status])
+  @@index([createdAt])
+  @@map("visitors")
+}
+
+model FaceEmbedding {
+  id            String                     @id @default(uuid()) @db.Uuid
+  visitorId     String                     @map("visitor_id") @db.Uuid
+  // L2-normalized face vector. The dimension must match the selected model.
+  embedding     Unsupported("vector(512)")
+  modelName     String                     @map("model_name") @db.VarChar(100)
+  modelVersion  String                     @map("model_version") @db.VarChar(100)
+  qualityScore  Float                      @map("quality_score") @db.Real
+  captureNumber Int                        @map("capture_number") @db.SmallInt
+  createdAt     DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  visitor Visitor @relation(fields: [visitorId], references: [id], onDelete: Cascade)
+
+  @@unique([visitorId, modelName, modelVersion, captureNumber])
+  @@index([visitorId])
+  @@index([modelName, modelVersion])
+  @@map("face_embeddings")
+}
+
+model OnboardingAnswer {
+  id          String   @id @default(uuid()) @db.Uuid
+  visitorId   String   @map("visitor_id") @db.Uuid
+  questionKey String   @map("question_key") @db.VarChar(100)
+  answer      Json
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  visitor Visitor @relation(fields: [visitorId], references: [id], onDelete: Cascade)
+
+  @@unique([visitorId, questionKey])
+  @@index([visitorId])
+  @@map("onboarding_answers")
+}
+
+model ReceptionSession {
+  id               String                 @id @default(uuid()) @db.Uuid
+  visitorId        String?                @map("visitor_id") @db.Uuid
+  status           ReceptionSessionStatus @default(STARTED)
+  recognition      RecognitionOutcome?    @map("recognition_outcome")
+  bestSimilarity   Float?                 @map("best_similarity") @db.Real
+  secondSimilarity Float?                 @map("second_similarity") @db.Real
+  modelName        String?                @map("model_name") @db.VarChar(100)
+  modelVersion     String?                @map("model_version") @db.VarChar(100)
+  errorCode        String?                @map("error_code") @db.VarChar(100)
+  startedAt        DateTime               @default(now()) @map("started_at") @db.Timestamptz(3)
+  completedAt      DateTime?              @map("completed_at") @db.Timestamptz(3)
+  expiresAt        DateTime               @map("expires_at") @db.Timestamptz(3)
+
+  visitor       Visitor?       @relation(fields: [visitorId], references: [id], onDelete: SetNull)
+  consentEvents ConsentEvent[]
+  visits        Visit[]
+
+  @@index([visitorId])
+  @@index([status, expiresAt])
+  @@index([startedAt])
+  @@map("reception_sessions")
+}
+
+model ConsentEvent {
+  id            String      @id @default(uuid()) @db.Uuid
+  visitorId     String?     @map("visitor_id") @db.Uuid
+  sessionId     String      @map("session_id") @db.Uuid
+  consentType   ConsentType @map("consent_type")
+  granted       Boolean
+  noticeVersion String      @map("notice_version") @db.VarChar(50)
+  occurredAt    DateTime    @default(now()) @map("occurred_at") @db.Timestamptz(3)
+
+  visitor Visitor?         @relation(fields: [visitorId], references: [id], onDelete: SetNull)
+  session ReceptionSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([visitorId, consentType])
+  @@index([sessionId])
+  @@index([occurredAt])
+  @@map("consent_events")
+}
+
+model Visit {
+  id           String      @id @default(uuid()) @db.Uuid
+  visitorId    String?     @map("visitor_id") @db.Uuid
+  sessionId    String      @map("session_id") @db.Uuid
+  status       VisitStatus @default(ARRIVED)
+  recognized   Boolean     @default(false)
+  similarity   Float?      @db.Real
+  purpose      String?     @db.VarChar(500)
+  personToMeet String?     @map("person_to_meet") @db.VarChar(200)
+  arrivedAt    DateTime    @default(now()) @map("arrived_at") @db.Timestamptz(3)
+  departedAt   DateTime?   @map("departed_at") @db.Timestamptz(3)
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  visitor Visitor?         @relation(fields: [visitorId], references: [id], onDelete: SetNull)
+  session ReceptionSession @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+
+  @@index([visitorId, arrivedAt])
+  @@index([sessionId])
+  @@index([status, arrivedAt])
+  @@map("visits")
+}
