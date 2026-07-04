@@ -1,5 +1,26 @@
 # Face Recognition Receptionist — Implementation Plan
 
+## Current implementation status
+
+Updated July 4, 2026:
+
+- [x] Existing Gemini Live voice assistant reviewed and documented.
+- [x] Receptionist architecture and privacy requirements defined.
+- [x] Prisma 7 schema created for visitors, embeddings, answers, visits, consent, and sessions.
+- [x] PostgreSQL pgvector extension added to the first migration.
+- [x] Migration `20260704105904_first_migration` applied successfully.
+- [x] `npx prisma migrate status` reports that the database schema is up to date.
+- [x] UI-first implementation plan created with mocked receptionist scenarios.
+- [ ] Implement and approve the complete mocked receptionist UI.
+- [ ] Prisma client initialization and server-side repositories.
+- [ ] Face embedding model selection and validation.
+- [ ] Camera and MediaPipe integration.
+- [ ] Recognition and enrollment APIs.
+- [ ] Visitor onboarding and returning-visitor greeting flows.
+- [ ] Automated tests, privacy controls, and production hardening.
+
+The database foundation is ready. The agreed next milestone is the mocked UI described in `UI_IMPLEMENTATION_PLAN.md`. MediaPipe, face matching, APIs, and database repositories will be connected only after the UI flow is approved. The eventual face embedding model must remain compatible with the current 512-dimensional vector column or be accompanied by a reviewed migration.
+
 ## 1. Goal
 
 Convert the current Gemini Live voice ORB into a consent-based reception kiosk that:
@@ -23,7 +44,7 @@ Use `@mediapipe/tasks-vision` in the browser for:
 - `FaceLandmarker`: align the face, reject poor poses, and support a basic blink/head-turn liveness prompt.
 - `ImageEmbedder`: run a **face-recognition-trained, MediaPipe-compatible TFLite model** on the aligned face crop.
 
-Face detection and landmarks do not identify a person. A generic image embedding model is also not a reliable face identity model. Before implementation, select and license a face-trained embedding model (for example, a MobileFaceNet/FaceNet/ArcFace-family TFLite model), confirm its required normalization and output dimension, and validate that MediaPipe Image Embedder can load its metadata. The database vector dimension must match that selected model.
+Face detection and landmarks do not identify a person. A generic image embedding model is also not a reliable face identity model. Before implementation, select and license a face-trained embedding model (for example, a MobileFaceNet/FaceNet/ArcFace-family TFLite model), confirm its required normalization and output dimension, and validate that MediaPipe Image Embedder can load its metadata. The applied database schema currently requires a 512-dimensional embedding. If the selected model produces another dimension, add and review a new migration before storing any face data.
 
 ## 3. Recommended architecture
 
@@ -247,9 +268,11 @@ models/
 ├── face_detector.task
 ├── face_landmarker.task
 └── face_embedder.tflite
-migrations/
-├── 001_enable_vector.sql
-└── 002_reception_schema.sql
+prisma/
+├── schema.prisma
+└── migrations/
+    └── 20260704105904_first_migration/
+        └── migration.sql
 ```
 
 Model files can instead live under `public/models` if loaded directly by the browser. Pin them locally with checksums rather than depending on a third-party CDN at runtime.
@@ -268,12 +291,19 @@ Model files can instead live under `public/models` if loaded directly by the bro
 
 ### Phase 1 — PostgreSQL foundation
 
-- Provision PostgreSQL with pgvector.
-- Add migrations, server-only connection pool, typed queries, transactions, and validation.
-- Implement visitor, embedding, consent, and visit repositories.
-- Add delete/revoke operations before enrolling real people.
+- [x] Provision PostgreSQL on Neon.
+- [x] Enable pgvector through the first migration.
+- [x] Add and apply the Prisma schema and initial migration.
+- [x] Verify that Prisma reports the database schema as up to date.
+- [ ] Add the Prisma 7 database adapter and server-only client initialization.
+- [ ] Implement typed visitor, embedding, consent, session, and visit repositories.
+- [ ] Implement parameterized pgvector cosine-similarity queries.
+- [ ] Add transactions and runtime input validation.
+- [ ] Add delete/revoke operations before enrolling real people.
 
-**Exit:** database integration tests cover enrollment, duplicate prevention, vector matching, and deletion.
+**Current state:** schema and migration are complete; the application data-access layer is not implemented yet.
+
+**Exit:** database integration tests cover enrollment, duplicate prevention, vector matching, consent recording, and deletion.
 
 ### Phase 2 — camera and MediaPipe pipeline
 
