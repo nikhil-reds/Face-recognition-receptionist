@@ -7,7 +7,7 @@ import clsx from "clsx";
 // Fixed particle set (deterministic positions/delays via index).
 const PARTICLES = Array.from({ length: 16 }, (_, i) => i);
 
-export function Orb() {
+export function Orb({ showStatus = true }: { showStatus?: boolean }) {
   const state = useOrbState((s) => s.state);
   const volume = useOrbState((s) => s.volume);
 
@@ -72,12 +72,14 @@ export function Orb() {
       </div>
 
       {/* Status label */}
-      <div className={styles.statusLabel}>
-        {state === "idle" && <span className={styles.idleText}>Tap to Start</span>}
-        {state === "listening" && <span className={styles.listeningText}>Listening...</span>}
-        {state === "thinking" && <span className={styles.thinkingText}>Thinking...</span>}
-        {state === "speaking" && <span className={styles.speakingText}>Assistant Speaking</span>}
-      </div>
+      {showStatus && (
+        <div className={styles.statusLabel}>
+          {state === "idle" && <span className={styles.idleText}>Ready</span>}
+          {state === "listening" && <span className={styles.listeningText}>Listening...</span>}
+          {state === "thinking" && <span className={styles.thinkingText}>Thinking...</span>}
+          {state === "speaking" && <span className={styles.speakingText}>Assistant Speaking</span>}
+        </div>
+      )}
     </div>
   );
 }
